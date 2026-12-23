@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ariza topshirish</title>
+<meta name="description" content="Ariza topshirish shakli: ism, telefon raqam va murojaat sababi.">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#00463c;--card:#fff;--ink:#10201c;--muted:#51625d;--line:#cfdad6;--acc:#ff6f59;--lime:#e6f5c8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+header{color:#fff;padding:36px 20px 28px;max-width:560px;width:100%;margin:0 auto}
+header p{margin:0 0 6px;color:var(--lime);font-weight:600}
+h1{font:700 clamp(32px,8vw,44px)/1.05 "Inter Tight",Inter,sans-serif;margin:0}
+main{flex:1;background:var(--card);border-radius:24px 24px 0 0;padding:28px 20px 40px}
+form,.done{max-width:520px;margin:0 auto}
+label{display:block;font-weight:600;margin:0 0 6px}
+.f{margin-bottom:20px}
+input,textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:#f6faf8;border:1.5px solid var(--line);border-radius:12px;padding:13px 14px;min-height:48px}
+textarea{min-height:130px;resize:vertical}
+input:focus,textarea:focus{outline:3px solid var(--lime);border-color:var(--bg)}
+small{display:block;color:var(--muted);font-size:13px;margin-top:5px}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+button{width:100%;min-height:54px;border:0;border-radius:14px;background:var(--bg);color:#fff;font:600 17px Inter,sans-serif;cursor:pointer}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button[disabled]{opacity:.6}
+.note{color:var(--muted);font-size:14px;margin:14px 0 0;text-align:center}
+.err{color:#b3261e;background:#fdecea;border-radius:10px;padding:10px 12px;margin:0 0 16px;display:none}
+.done{display:none;text-align:center;padding-top:20px}
+.done svg{width:84px;height:84px}
+.done h2{font:700 28px/1.1 "Inter Tight",Inter,sans-serif;margin:16px 0 8px}
+.done button{margin-top:24px;background:#eef4f1;color:var(--bg)}
+</style>
+</head>
+<body>
+<header>
+  <p>Onlayn ariza</p>
+  <h1>Ariza topshirish</h1>
+</header>
+<main>
+  <form id="frm" novalidate>
+    <div class="err" id="err" role="alert"></div>
+    <div class="f">
+      <label for="name">Ism va familiya</label>
+      <input id="name" name="name" autocomplete="name" maxlength="80" required placeholder="Masalan: Aziz Karimov">
+    </div>
+    <div class="f">
+      <label for="phone">Telefon raqam</label>
+      <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="25" required placeholder="+998 90 123 45 67">
+    </div>
+    <div class="f">
+      <label for="reason">Murojaat sababi</label>
+      <textarea id="reason" name="reason" maxlength="1000" required placeholder="Qisqacha yozing"></textarea>
+      <small><span id="cnt">0</span> / 1000</small>
+    </div>
+    <div class="hp" aria-hidden="true">
+      <label for="website">Veb-sayt</label>
+      <input id="website" name="website" tabindex="-1" autocomplete="off">
+    </div>
+    <button id="btn" type="submit">Yuborish</button>
+    <p class="note">Ma'lumotlaringiz faqat tashkilotchiga Telegram orqali yuboriladi.</p>
+  </form>
+  <div class="done" id="done" aria-live="polite">
+    <svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="40" fill="#e6f5c8"/><path d="M25 43l11 11 23-24" fill="none" stroke="#00463c" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <h2>Rahmat!</h2>
+    <p>Arizangiz qabul qilindi. Tez orada siz bilan bog'lanishadi.</p>
+    <button id="again" type="button">Yana ariza yuborish</button>
+  </div>
+</main>
+<script>
+{
+  const API = "https://ukdnhyvefewqgvgvqgcq.supabase.co/functions/v1/ariza";
+  const $ = (i) => document.getElementById(i);
+  const frm = $("frm"), err = $("err"), btn = $("btn");
+  const opened = Date.now();
+  const showErr = (m) => { err.textContent = m; err.style.display = m ? "block" : "none"; };
+  $("reason").addEventListener("input", (e) => { $("cnt").textContent = e.target.value.length; });
+  $("again").addEventListener("click", () => { $("done").style.display = "none"; frm.style.display = "block"; });
+  const msgs = {
+    invalid: "Iltimos, barcha maydonlarni to'g'ri to'ldiring.",
+    too_many: "Juda ko'p urinish. Birozdan keyin qayta urinib ko'ring.",
+    not_ready: "Qabul tizimi hali sozlanmoqda. Iltimos, keyinroq urinib ko'ring.",
+    send_failed: "Yuborishda xatolik. Iltimos, qayta urinib ko'ring."
+  };
+  frm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = $("name").value.trim(), phone = $("phone").value.trim(), reason = $("reason").value.trim();
+    const digits = phone.replace(/\D/g, "");
+    if (name.length < 2) return showErr("Ism va familiyangizni yozing.");
+    if (digits.length < 7 || digits.length > 15 || !/^[+\d\s()\-]+$/.test(phone)) return showErr("Telefon raqamni to'g'ri yozing.");
+    if (reason.length < 3) return showErr("Murojaat sababini yozing.");
+    showErr(""); btn.disabled = true; btn.textContent = "Yuborilmoqda…";
+    try {
+      const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, phone, reason, website: $("website").value, t: Date.now() - opened }) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) { frm.reset(); $("cnt").textContent = "0"; frm.style.display = "none"; $("done").style.display = "block"; }
+      else showErr(msgs[d.error] || msgs.send_failed);
+    } catch (_) { showErr("Internet aloqasini tekshirib, qayta urinib ko'ring."); }
+    btn.disabled = false; btn.textContent = "Yuborish";
+  });
+}
+</script>
+</body>
+</html>
