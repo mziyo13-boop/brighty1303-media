@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Kelgan murojaatlar</title>
+<style>
+:root{color-scheme:light;--navy:#0b1b3f;--sky:#b9cdfb;--line:#7da2f5}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--navy);font:16px/1.5 Montserrat,system-ui,sans-serif}
+header{background:var(--navy);color:#fff;padding:24px 16px}
+header>div,main{max-width:860px;margin:auto}
+h1{font-size:clamp(26px,6vw,36px);line-height:1.1;margin:0 0 6px}
+#info{margin:0;color:var(--sky)}
+main{padding:20px 16px 48px}
+.bar{display:grid;grid-template-columns:1fr auto auto;gap:10px;margin-bottom:8px}
+input,select,button{font:inherit;color:inherit;background:#fff;border:1.5px solid #7480a0;border-radius:10px;min-height:46px;padding:0 12px}
+button{background:var(--navy);color:#fff;border-color:var(--navy);font-weight:700;cursor:pointer}
+:focus-visible{outline:3px solid var(--line);outline-offset:2px}
+article{border-bottom:1.5px solid var(--sky);padding:18px 0;display:grid;gap:6px}
+.top{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.top b{font-size:18px}.top a{color:#1a49b8;font-weight:700}
+.msg{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.meta{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:14px}
+.meta select{min-height:44px}
+@media(max-width:560px){.bar{grid-template-columns:1fr 1fr}.bar input{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<header><div><h1>Kelgan murojaatlar</h1><p id="info" role="status">Yuklanmoqda…</p></div></header>
+<main>
+<div class="bar"><input id="q" type="search" placeholder="Ism, telefon yoki matn" aria-label="Qidiriş"><select id="kind" aria-label="Murojaat turi"><option value="">Hammasi</option><option value="suggestion">Taklif</option><option value="complaint">E’tiroz</option><option value="survey">Sörovnoma</option><option value="idea">Ğoya</option></select><button id="reload" type="button">Yangilaş</button></div>
+<div id="list"></div>
+</main>
+<script src="config.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),C=window.FEEDBACK_CONFIG;
+const K={suggestion:'Taklif',complaint:'E’tiroz',survey:'Sörovnoma',idea:'Ğoya'},S={new:'Yangi','in progress':'Körib çiqilmoqda',done:'Bajarildi'};
+let rows=[];
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const call=async(fn,body)=>{
+  const r=await fetch(C.url+'/rest/v1/rpc/'+fn,{method:'POST',cache:'no-store',signal:AbortSignal.timeout(20000),headers:{apikey:C.key,'Content-Type':'application/json'},body:JSON.stringify({key:location.hash.slice(1),...body})});
+  if(r.ok)return r.status===204?null:r.json();
+  const b=await r.json().catch(()=>({}));throw Error(b.code==='28000'?'Havola notöğri yoki eskirgan.':'Yuklab bölmadi. Internetni tekşirib, qayta urinib köring.');
+};
+const when=t=>new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Tashkent'}).format(new Date(t));
+const paint=()=>{
+  const q=$('q').value.trim().toLowerCase(),k=$('kind').value;
+  const show=rows.filter(r=>(!k||r.kind===k)&&(!q||(r.name+' '+r.phone+' '+r.message).toLowerCase().includes(q)));
+  $('list').replaceChildren(...show.map(r=>{
+    const a=el('article'),t=el('div','top'),p=el('a','',r.phone),m=el('div','meta'),s=el('select');
+    p.href='tel:'+r.phone;t.append(el('b','',r.name),p);
+    s.setAttribute('aria-label','Holati: '+r.name);
+    for(const v in S){const o=el('option','',S[v]);o.value=v;s.append(o)}
+    s.value=r.status;
+    s.onchange=async()=>{s.disabled=true;try{await call('admin_set_status',{entry:r.id,new_status:s.value});r.status=s.value}catch(e){s.value=r.status;$('info').textContent=e.message}s.disabled=false};
+    m.append(el('span','',K[r.kind]||r.kind),el('span','',when(r.created_at)),s);
+    a.append(t,el('p','msg',r.message),m);return a}));
+  if(!show.length)$('list').append(el('p','',rows.length?'Heç narsa topilmadi.':'Hozirça murojaat yöq.'));
+};
+const load=async()=>{
+  $('info').textContent='Yuklanmoqda…';
+  try{rows=await call('admin_feedback',{});$('info').textContent=rows.length>=1000?'Eng yangi 1000 ta murojaat':rows.length+' ta murojaat';paint()}
+  catch(e){rows=[];$('list').replaceChildren();$('info').textContent=e.message.startsWith('Havola')||e.message.startsWith('Yuklab')?e.message:'Yuklab bölmadi. Qayta urinib köring.'}
+};
+$('q').oninput=$('kind').onchange=paint;$('reload').onclick=load;addEventListener('hashchange',load);load();
+}
+</script>
+</body>
+</html>

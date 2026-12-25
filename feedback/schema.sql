@@ -31,3 +31,38 @@ end $$;
 revoke all on function private.limit_feedback() from public;
 create trigger limit_feedback before insert on public.feedback
   for each row execute function private.limit_feedback();
+
+-- Admin page: one secret link. Only the SHA-256 hash of its key is stored, never in this repository.
+alter table public.feedback drop constraint feedback_kind_check;
+alter table public.feedback add constraint feedback_kind_check
+  check (kind in ('complaint', 'idea', 'suggestion', 'survey'));
+
+create table private.admin_key (hash bytea primary key);
+alter table private.admin_key enable row level security;
+revoke all on private.admin_key from public, anon, authenticated;
+
+create function private.check_admin(key text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from private.admin_key a
+      where a.hash = sha256(convert_to(coalesce(key, ''), 'UTF8'))) then
+    raise exception 'not allowed' using errcode = '28000';
+  end if;
+end $$;
+revoke all on function private.check_admin(text) from public;
+
+create function public.admin_feedback(key text) returns setof public.feedback
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.check_admin(key);
+  return query select * from public.feedback order by created_at desc limit 1000;
+end $$;
+
+create function public.admin_set_status(key text, entry uuid, new_status text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.check_admin(key);
+  update public.feedback set status = new_status where id = entry;
+end $$;
+revoke all on function public.admin_feedback(text), public.admin_set_status(text, uuid, text) from public, authenticated;
+grant execute on function public.admin_feedback(text), public.admin_set_status(text, uuid, text) to anon;
