@@ -2,9 +2,9 @@
 """Make a one-minute film of a misty autumn forest. Free: no account, no key, no stock footage.
 
     pip install numpy ziglang imageio-ffmpeg
-    python make_forest.py                      # good:  1280x720
+    python make_forest.py                      # good:  full HD, 1920x1080
     python make_forest.py --quality draft      # quick look, 480x270
-    python make_forest.py --quality best       # 1920x1080, slow
+    python make_forest.py --quality best       # full HD, cleanest, about twice as slow
     python make_forest.py --vertical           # for Shorts / Reels
 
 The film is saved in the folder "out". You can stop at any time (Ctrl+C) and run
@@ -23,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 FPS, SR = 24, 48000
 SHOTS = [11, 8, 8, 11, 8, 14]           # seconds; the same numbers are in forest.cpp (LEN)
-SIZES = {"draft": (480, 270, 2), "good": (1280, 720, 4), "best": (1920, 1080, 6)}
+SIZES = {"draft": (480, 270, 2), "good": (1920, 1080, 4), "best": (1920, 1080, 10)}
 #         stream birds wind rush : how loud each sound is in each shot
 MIX = [(1.0, .7, .5, 0), (.25, 1.0, .6, 0), (.12, .8, 1.0, 0), (.15, .45, .7, 1.0), (1.2, .6, .4, 0), (.10, .7, 1.3, 0)]
 
@@ -167,7 +167,7 @@ def main():
     film = a.out / f"{name}.mp4"
     run([ff, "-y", "-loglevel", "error", "-f", "concat", "-i", work / "list.txt", "-i", work / "sound.wav",
          "-vf", f"scale={big}:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "slow", "-crf", "21",
-         "-maxrate", "16M", "-bufsize", "32M", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-af", "loudnorm=I=-18:TP=-1.5",
+         "-maxrate", "24M", "-bufsize", "48M", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-af", "loudnorm=I=-18:TP=-1.5",
          "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-shortest", "-movflags", "+faststart", film])
     print(f"Done: {film.resolve()}")
 

@@ -13,11 +13,11 @@ pip install numpy ziglang imageio-ffmpeg
 python make_forest.py --quality draft
 ```
 
-The film appears in the `out` folder. If the draft looks good, make the real one:
+The film appears in the `out` folder. The draft is small and blurry on purpose: it only checks that everything works. Then make the real one:
 
 ```bash
-python make_forest.py                   # 1280x720, scaled to full HD
-python make_forest.py --quality best    # true 1920x1080, slow
+python make_forest.py                   # full HD, 1920x1080
+python make_forest.py --quality best    # full HD, cleanest, about twice as slow
 python make_forest.py --vertical        # for Shorts and Reels
 ```
 
