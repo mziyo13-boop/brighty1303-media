@@ -1,0 +1,57 @@
+{
+  "size": "9:16",
+  "voice": "am_michael",
+  "speed": 1.0,
+  "music": 0.5,
+  "theme": {"bg": "#FFC928", "ink": "#17130C", "accent": "#C8231B"},
+  "scenes": [
+    {
+      "type": "title",
+      "text": "How many English words do you *actually need?*",
+      "say": "How many English words do you actually need?"
+    },
+    {
+      "type": "list",
+      "text": "One word family",
+      "items": ["help", "helped", "helpful", "helpless"],
+      "say": "Researchers count word families. Help, helped, helpful and helpless are one family."
+    },
+    {
+      "type": "dots",
+      "value": 3000, "total": 9000, "per_dot": 10, "note": "1 dot = 10 word families",
+      "text": "to follow informal spoken stories",
+      "source": "van Zeeland & Schmitt, 2012",
+      "say": "To follow informal spoken stories, two to three thousand families can be enough."
+    },
+    {
+      "type": "dots",
+      "value": 5000, "total": 9000, "per_dot": 10, "note": "1 dot = 10 word families",
+      "text": "as a minimum for reading",
+      "source": "Laufer & Ravenhorst-Kalovski, 2010",
+      "say": "Reading asks for more. The minimum is around four to five thousand."
+    },
+    {
+      "type": "dots",
+      "value": 9000, "total": 9000, "per_dot": 10, "note": "1 dot = 10 word families",
+      "text": "to read without any help",
+      "source": "Nation, 2006",
+      "say": "And to read without any help, you need eight to nine thousand."
+    },
+    {
+      "type": "bars",
+      "text": "Your three targets",
+      "bars": [
+        {"label": "Listening", "value": 3000},
+        {"label": "Reading, minimum", "value": 5000},
+        {"label": "Reading, no help", "value": 9000}
+      ],
+      "say": "So you have three targets, and the first one is much closer than you think."
+    },
+    {
+      "type": "title",
+      "invert": true,
+      "text": "Learn the most common *3,000* first.",
+      "say": "Learn the three thousand most common families first."
+    }
+  ]
+}
