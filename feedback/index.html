@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Send your feedback</title>
+<meta name="description" content="Send a complaint, idea or suggestion.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#10131f,#eef1ff);--soft:light-dark(#eef2ff,#171d33);--line:light-dark(#7c86a8,#69749b);--blue:#1240e0;--err:light-dark(#b3112b,#ff9aa8)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif}
+header{background:var(--blue);color:#fff;padding:20px 16px 36px}
+header>div,main{max-width:620px;margin:auto}
+h1,h2{font:600 clamp(32px,7vw,46px)/1.05 "Space Grotesk",system-ui,sans-serif;margin:24px 0 10px}
+header p{margin:0}
+nav{display:flex;gap:8px;justify-content:flex-end}
+nav button{background:none;color:#fff;border:1px solid #fff;border-radius:6px;min-height:44px;padding:0 14px;font:inherit;cursor:pointer}
+nav button[aria-pressed=true]{background:#fff;color:var(--blue)}
+main{padding:28px 16px 56px}
+form{display:grid;gap:20px}
+fieldset{border:0;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+legend,label.f{font-weight:600;margin-bottom:6px;display:block}
+.k{display:flex;align-items:center;gap:8px;background:var(--soft);border-radius:8px;padding:0 14px;min-height:48px;cursor:pointer}
+.k:has(:checked){background:var(--blue);color:#fff}
+.k input{accent-color:#fff}
+.t{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:11px 12px}
+textarea{resize:vertical;min-height:150px}
+:focus-visible{outline:3px solid #6f8dff;outline-offset:2px}
+.send{background:var(--blue);color:#fff;border:0;border-radius:8px;min-height:52px;padding:0 28px;font:600 17px Inter,system-ui,sans-serif;cursor:pointer}
+.send:disabled{opacity:.6;cursor:wait}
+.note{margin:0;font-size:14px}
+#err{margin:0;color:var(--err);font-weight:600}
+.hp{position:absolute;left:-9999px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div>
+  <nav aria-label="Language"><button type="button" data-lang="uz">O‘zbekcha</button><button type="button" data-lang="en">English</button></nav>
+  <h1 data-t="title"></h1><p data-t="intro"></p>
+</div></header>
+<main>
+<form id="form" novalidate>
+  <fieldset><legend data-t="kind"></legend>
+    <label class="k"><input type="radio" name="kind" value="complaint" id="k1" checked><span data-t="complaint"></span></label>
+    <label class="k"><input type="radio" name="kind" value="idea" id="k2"><span data-t="idea"></span></label>
+    <label class="k"><input type="radio" name="kind" value="suggestion" id="k3"><span data-t="suggestion"></span></label>
+  </fieldset>
+  <div><label class="f" for="name" data-t="name"></label><input class="t" id="name" autocomplete="name" maxlength="80"></div>
+  <div><label class="f" for="phone" data-t="phone"></label><input class="t" id="phone" type="tel" autocomplete="tel" maxlength="30" placeholder="+998 90 123 45 67"></div>
+  <div><label class="f" for="message" data-t="message"></label><textarea class="t" id="message" maxlength="3000"></textarea></div>
+  <div class="hp" aria-hidden="true"><label for="website">Website</label><input id="website" tabindex="-1" autocomplete="off"></div>
+  <p class="note" data-t="privacy"></p>
+  <p id="err" role="alert"></p>
+  <div><button class="send" id="send" data-t="send"></button></div>
+</form>
+<section id="done" hidden tabindex="-1"><h2 data-t="thanks"></h2><p data-t="received"></p><button class="send" type="button" id="again" data-t="again"></button></section>
+</main>
+<script src="config.js"></script>
+<script>
+{
+const T={
+en:{title:'Send your feedback',intro:'Tell us about a problem, or share an idea or suggestion.',kind:'What is it?',complaint:'Complaint',idea:'Idea',suggestion:'Suggestion',name:'Your name',phone:'Phone number',message:'Your message',privacy:'Your name, phone number and message are stored privately. They are not shown on this site and are used only to handle your message.',send:'Send',sending:'Sending…',thanks:'Thank you',received:'Your message has been received.',again:'Send another',eName:'Enter your name (at least 2 letters).',ePhone:'Enter a valid phone number, 7 to 15 digits.',eMsg:'Write at least 5 characters.',eMany:'Too many messages from this number. Try again in an hour.',eNet:'Your message was not sent. Check your internet and try again.',eOff:'This form is not open yet.'},
+uz:{title:'Fikringizni yuboring',intro:'Muammo haqida yozing yoki g‘oya va taklifingizni ulashing.',kind:'Murojaat turi',complaint:'Shikoyat',idea:'G‘oya',suggestion:'Taklif',name:'Ismingiz',phone:'Telefon raqamingiz',message:'Xabaringiz',privacy:'Ismingiz, telefon raqamingiz va xabaringiz maxfiy saqlanadi. Ular bu saytda ko‘rsatilmaydi va faqat murojaatingizni ko‘rib chiqish uchun ishlatiladi.',send:'Yuborish',sending:'Yuborilmoqda…',thanks:'Rahmat',received:'Xabaringiz qabul qilindi.',again:'Yana yuborish',eName:'Ismingizni kiriting (kamida 2 ta harf).',ePhone:'To‘g‘ri telefon raqamini kiriting (7–15 ta raqam).',eMsg:'Kamida 5 ta belgi yozing.',eMany:'Bu raqamdan juda ko‘p xabar yuborildi. Bir soatdan keyin urinib ko‘ring.',eNet:'Xabar yuborilmadi. Internetni tekshirib, qayta urinib ko‘ring.',eOff:'Bu shakl hali ochilmagan.'}};
+const $=i=>document.getElementById(i),C=window.FEEDBACK_CONFIG||{};
+let lang=(navigator.language||'').startsWith('uz')?'uz':'en',error='',busy=false,id=null;
+try{lang=T[localStorage.lang]?localStorage.lang:lang}catch{}
+const paint=()=>{
+  document.documentElement.lang=lang;document.title=T[lang].title;
+  document.querySelectorAll('[data-t]').forEach(e=>e.textContent=T[lang][e.dataset.t]);
+  document.querySelectorAll('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===lang));
+  $('err').textContent=error?T[lang][error]:'';$('send').disabled=busy;if(busy)$('send').textContent=T[lang].sending;
+};
+document.querySelectorAll('[data-lang]').forEach(b=>b.onclick=()=>{lang=b.dataset.lang;try{localStorage.lang=lang}catch{}paint()});
+const fail=(e,f)=>{error=e;paint();if(f)$(f).focus()};
+// A retry of the same entry reuses its id, so a lost reply can't store it twice.
+$('form').addEventListener('input',()=>{id=null});
+const finish=()=>{$('form').reset();id=null;$('form').hidden=true;$('done').hidden=false;$('done').focus()};
+$('form').onsubmit=async e=>{
+  e.preventDefault();if(busy)return;
+  const name=$('name').value.trim(),phone=$('phone').value.replace(/[\s().-]/g,''),message=$('message').value.trim();
+  if(name.length<2)return fail('eName','name');
+  if(!/^\+?[0-9]{7,15}$/.test(phone))return fail('ePhone','phone');
+  if(message.length<5)return fail('eMsg','message');
+  if($('website').value)return finish();
+  if(!C.url||!C.key)return fail('eOff');
+  id=id||crypto.randomUUID();error='';busy=true;paint();
+  try{
+    const r=await fetch(C.url+'/rest/v1/feedback',{method:'POST',signal:AbortSignal.timeout(20000),headers:{apikey:C.key,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify({id,kind:document.querySelector('[name=kind]:checked').value,name,phone,message})});
+    const b=r.ok?{}:await r.json().catch(()=>({}));
+    if(r.ok||b.code==='23505')finish();
+    else error=b.code==='P0001'?'eMany':'eNet';
+  }catch{error='eNet'}
+  busy=false;paint();
+};
+$('again').onclick=()=>{$('done').hidden=true;$('form').hidden=false;$('name').focus()};
+paint();
+}
+</script>
+</body>
+</html>
