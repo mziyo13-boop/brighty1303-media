@@ -15,7 +15,7 @@ header>div,main{max-width:860px;margin:auto}
 h1{font-size:clamp(26px,6vw,36px);line-height:1.1;margin:0 0 6px}
 #info{margin:0;color:var(--sky)}
 main{padding:20px 16px 48px}
-.bar{display:grid;grid-template-columns:1fr auto auto;gap:10px;margin-bottom:8px}
+.bar{display:grid;grid-template-columns:1fr auto auto auto;gap:10px;margin-bottom:8px}
 input,select,button{font:inherit;color:inherit;background:#fff;border:1.5px solid #7480a0;border-radius:10px;min-height:46px;padding:0 12px}
 button{background:var(--navy);color:#fff;border-color:var(--navy);font-weight:700;cursor:pointer}
 :focus-visible{outline:3px solid var(--line);outline-offset:2px}
@@ -24,21 +24,21 @@ article{border-bottom:1.5px solid var(--sky);padding:18px 0;display:grid;gap:6px
 .top b{font-size:18px}.top a{color:#1a49b8;font-weight:700}
 .msg{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .meta{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:14px}
-.meta select{min-height:44px}
-@media(max-width:560px){.bar{grid-template-columns:1fr 1fr}.bar input{grid-column:1/-1}}
+.meta select{min-height:44px}.del{background:#fff;color:#b3112b;border-color:#b3112b;min-height:44px}.del.sure{background:#b3112b;color:#fff}
+@media(max-width:560px){.bar{grid-template-columns:1fr 1fr}.bar input,.bar select{grid-column:1/-1}}
 </style>
 </head>
 <body>
 <header><div><h1>Kelgan murojaatlar</h1><p id="info" role="status">Yuklanmoqda…</p></div></header>
 <main>
-<div class="bar"><input id="q" type="search" placeholder="Ism, telefon yoki matn" aria-label="Qidiriş"><select id="kind" aria-label="Murojaat turi"><option value="">Hammasi</option><option value="suggestion">Taklif</option><option value="complaint">E’tiroz</option><option value="survey">Sörovnoma</option><option value="idea">Ğoya</option></select><button id="reload" type="button">Yangilaş</button></div>
+<div class="bar"><input id="q" type="search" placeholder="Ism, telefon yoki matn" aria-label="Qidiriş"><select id="kind" aria-label="Murojaat turi"><option value="">Hammasi</option><option value="suggestion">Taklif</option><option value="complaint">E’tiroz</option><option value="survey">Sörovnoma</option><option value="idea">Ğoya</option></select><button id="reload" type="button">Yangilaş</button><button id="xls" type="button">Excel yuklaş</button></div>
 <div id="list"></div>
 </main>
 <script src="config.js"></script>
 <script>
 {
 const $=i=>document.getElementById(i),C=window.FEEDBACK_CONFIG;
-const K={suggestion:'Taklif',complaint:'E’tiroz',survey:'Sörovnoma',idea:'Ğoya'},S={new:'Yangi','in progress':'Körib çiqilmoqda',done:'Bajarildi'};
+const K={suggestion:'Taklif',complaint:'E’tiroz',survey:'Sörovnoma',idea:'Ğoya'},S={new:'Yangi','in progress':'Körib çiqilmoqda',done:'Bajarildi'},W={parent:'Ota-ona',student:'Öquvçi',teacher:'Öqituvçi',other:'Boşqa'};
 let rows=[];
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const call=async(fn,body)=>{
@@ -47,9 +47,33 @@ const call=async(fn,body)=>{
   const b=await r.json().catch(()=>({}));throw Error(b.code==='28000'?'Havola notöğri yoki eskirgan.':'Yuklab bölmadi. Internetni tekşirib, qayta urinib köring.');
 };
 const when=t=>new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Tashkent'}).format(new Date(t));
+const count=()=>{$('info').textContent=rows.length>=1000?'Eng yangi 1000 ta murojaat':rows.length+' ta murojaat'};
+const shown=()=>{const q=$('q').value.trim().toLowerCase(),k=$('kind').value;return rows.filter(r=>(!k||r.kind===k)&&(!q||(r.name+' '+r.phone+' '+r.message).toLowerCase().includes(q)))};
+// Builds a real .xlsx (an uncompressed zip) here, so entries never pass through another service.
+const xlsx=table=>{
+  const x=v=>String(v??'').replace(/[^\t\n\r\x20-\uFFFD]/g,'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  const H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',N='http://schemas.openxmlformats.org/',O=N+'officeDocument/2006/relationships';
+  const files={
+    '[Content_Types].xml':`${H}<Types xmlns="${N}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`,
+    '_rels/.rels':`${H}<Relationships xmlns="${N}package/2006/relationships"><Relationship Id="r1" Type="${O}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    'xl/workbook.xml':`${H}<workbook xmlns="${N}spreadsheetml/2006/main" xmlns:r="${O}"><sheets><sheet name="Murojaatlar" sheetId="1" r:id="r1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels':`${H}<Relationships xmlns="${N}package/2006/relationships"><Relationship Id="r1" Type="${O}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/worksheets/sheet1.xml':`${H}<worksheet xmlns="${N}spreadsheetml/2006/main"><cols>${[18,12,12,24,18,60,18].map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${table.map(r=>`<row>${r.map(v=>`<c t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`).join('')}</row>`).join('')}</sheetData></worksheet>`};
+  const crc=b=>{let c=-1;for(const v of b){c^=v;for(let k=0;k<8;k++)c=c>>>1^(c&1?0xEDB88320:0)}return~c>>>0};
+  const u=a=>new Uint8Array(a.flatMap(([v,n])=>Array.from({length:n},(_,i)=>v>>>8*i&255))),enc=new TextEncoder(),out=[],dir=[];let at=0,size=0;
+  for(const f in files){
+    const n=enc.encode(f),d=enc.encode(files[f]),m=[[20,2],[2048,2],[0,2],[0,2],[33,2],[crc(d),4],[d.length,4],[d.length,4],[n.length,2],[0,2]];
+    const a=u([[0x04034b50,4],...m]),b=u([[0x02014b50,4],[20,2],...m,[0,2],[0,2],[0,2],[0,4],[at,4]]);
+    out.push(a,n,d);dir.push(b,n);at+=a.length+n.length+d.length;size+=b.length+n.length;
+  }
+  return new Blob([...out,...dir,u([[0x06054b50,4],[0,2],[0,2],[5,2],[5,2],[size,4],[at,4],[0,2]])],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+};
+$('xls').onclick=()=>{
+  const a=el('a');a.href=URL.createObjectURL(xlsx([['Vaqti','Turi','Kimdan','Ismi','Telefon','Xabar','Holati'],...shown().map(r=>[when(r.created_at),K[r.kind]||r.kind,W[r.sender]||'',r.name,r.phone,r.message,S[r.status]||r.status])]));
+  a.download='murojaatlar.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+};
 const paint=()=>{
-  const q=$('q').value.trim().toLowerCase(),k=$('kind').value;
-  const show=rows.filter(r=>(!k||r.kind===k)&&(!q||(r.name+' '+r.phone+' '+r.message).toLowerCase().includes(q)));
+  const show=shown();
   $('list').replaceChildren(...show.map(r=>{
     const a=el('article'),t=el('div','top'),p=el('a','',r.phone),m=el('div','meta'),s=el('select');
     p.href='tel:'+r.phone;t.append(el('b','',r.name),p);
@@ -57,13 +81,18 @@ const paint=()=>{
     for(const v in S){const o=el('option','',S[v]);o.value=v;s.append(o)}
     s.value=r.status;
     s.onchange=async()=>{s.disabled=true;try{await call('admin_set_status',{entry:r.id,new_status:s.value});r.status=s.value}catch(e){s.value=r.status;$('info').textContent=e.message}s.disabled=false};
-    m.append(el('span','',K[r.kind]||r.kind),el('span','',when(r.created_at)),s);
+    const x=el('button','del','Öçiriş');x.type='button';
+    x.onclick=async()=>{
+      if(!x.classList.contains('sure')){x.classList.add('sure');x.textContent='Aniq öçirilsinmi?';setTimeout(()=>{x.classList.remove('sure');x.textContent='Öçiriş'},5000);return}
+      x.disabled=true;try{await call('admin_delete',{entry:r.id});rows=rows.filter(o=>o!==r);count();paint()}catch(e){x.disabled=false;$('info').textContent=e.message}
+    };
+    m.append(el('span','',K[r.kind]||r.kind),...(r.sender?[el('span','',W[r.sender]||r.sender)]:[]),el('span','',when(r.created_at)),s,x);
     a.append(t,el('p','msg',r.message),m);return a}));
   if(!show.length)$('list').append(el('p','',rows.length?'Heç narsa topilmadi.':'Hozirça murojaat yöq.'));
 };
 const load=async()=>{
   $('info').textContent='Yuklanmoqda…';
-  try{rows=await call('admin_feedback',{});$('info').textContent=rows.length>=1000?'Eng yangi 1000 ta murojaat':rows.length+' ta murojaat';paint()}
+  try{rows=await call('admin_feedback',{});count();paint()}
   catch(e){rows=[];$('list').replaceChildren();$('info').textContent=e.message.startsWith('Havola')||e.message.startsWith('Yuklab')?e.message:'Yuklab bölmadi. Qayta urinib köring.'}
 };
 $('q').oninput=$('kind').onchange=paint;$('reload').onclick=load;addEventListener('hashchange',load);load();

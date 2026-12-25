@@ -66,3 +66,49 @@ begin
 end $$;
 revoke all on function public.admin_feedback(text), public.admin_set_status(text, uuid, text) from public, authenticated;
 grant execute on function public.admin_feedback(text), public.admin_set_status(text, uuid, text) to anon;
+
+-- Consent, sender type, bot check, overall limit, delete.
+alter table public.feedback
+  add column sender text check (sender in ('parent', 'student', 'teacher', 'other')),
+  add column consent boolean,
+  add column nonce integer;
+create index feedback_created_idx on public.feedback (created_at);
+grant insert (sender, consent, nonce) on public.feedback to anon;
+drop policy "visitors can submit" on public.feedback;
+create policy "visitors can submit" on public.feedback for insert to anon
+  with check (status = 'new' and consent is true and sender is not null and kind in ('complaint', 'suggestion'));
+
+create or replace function private.limit_feedback() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare h bytea := sha256(convert_to(new.id::text || ':' || new.phone || ':' || coalesce(new.nonce, -1), 'UTF8'));
+begin
+  -- Bot check: the browser must find a nonce whose hash starts with 14 zero bits.
+  if get_byte(h, 0) <> 0 or get_byte(h, 1) >= 4 then
+    raise exception 'bot check failed' using errcode = 'P0002';
+  end if;
+  if (select count(*) from public.feedback
+      where phone = new.phone and created_at > now() - interval '1 hour') >= 5 then
+    raise exception 'too many messages' using errcode = 'P0001';
+  end if;
+  if (select count(*) from public.feedback where created_at > now() - interval '1 hour') >= 200 then
+    raise exception 'form is busy' using errcode = 'P0003';
+  end if;
+  return new;
+end $$;
+
+create function public.admin_delete(key text, entry uuid) returns integer
+language plpgsql security definer set search_path = '' as $$
+declare n integer;
+begin
+  perform private.check_admin(key);
+  delete from public.feedback where id = entry;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke all on function public.admin_delete(text, uuid) from public, authenticated;
+grant execute on function public.admin_delete(text, uuid) to anon;
+
+-- Entries are deleted one year after they arrive, as the form promises.
+create extension if not exists pg_cron;
+select cron.schedule('delete-old-feedback', '17 20 * * *',
+  $$delete from public.feedback where created_at < now() - interval '1 year'$$);
