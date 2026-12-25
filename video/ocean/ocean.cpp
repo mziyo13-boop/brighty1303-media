@@ -12,6 +12,7 @@
 #include <random>
 #include <string>
 #include <vector>
+#include <omp.h>
 using namespace std;
 typedef complex<float> C;
 const float PI = 3.14159265f, G = 9.81f, FPS = 24;
@@ -244,6 +245,7 @@ static Cascade c0, c1, c2; const int BN = 2048; const float BL = 512;
 static vector<float> HM(BN * BN * 3); static Img FOAM; static float Hmax = 3;
 static Img PAT;                                        // foam texture
 static const float TS = .5f / BN;
+const float FT = .81f;                                  // how easily crests break
 static void bakeOcean(float dt) {
     const float cell = BL / BN; float mx = 0;
     #pragma omp parallel for reduction(max : mx)
@@ -258,14 +260,14 @@ static void bakeOcean(float dt) {
         float g0[4], g1[4], s0[4], s1[4]; float u0 = X / c0.L + .5f / c0.N, v0 = Z / c0.L + .5f / c0.N, u1 = X / c1.L + .5f / c1.N, v1 = Z / c1.L + .5f / c1.N;
         c0.geo.at(u0, v0, 0, g0); c1.geo.at(u1, v1, 0, g1); c0.slo.at(u0, v0, 0, s0); c1.slo.at(u1, v1, 0, s1);
         float xz = CHOP * (g0[3] + g1[3]), J = (1 + CHOP * (s0[2] + s1[2])) * (1 + CHOP * (s0[3] + s1[3])) - xz * xz;
-        float &f = FOAM.m[0][j * BN + i]; f = max(f * expf(-dt / 3.2f), clamp01((.60f - J) * 1.9f));
+        float &f = FOAM.m[0][j * BN + i]; f = max(f * expf(-dt / 3.2f), clamp01((FT - J) * 3.2f));
     }
     Hmax = mx + .6f; FOAM.mips();
 }
 struct Boat { V p; float heel, pitch, yaw; };           // rigid pose
 static float halfBeam(float x) { float s = clamp01((x + 7) / 14); return 2.1f * powf(max(0.f, 1 - s * s * s), .85f); }
 static float bowPush = .5f;                             // how hard the bow is working right now
-static inline float wakeH(float x, float z, float bx) {
+static float wakeExact(float x, float z, float bx) {
     float q = x - bx; if (q > 10 || q < -90 || fabsf(z) > 14) return 0; float h = 0, az = fabsf(z);
     float d = max(0.f, az - halfBeam(q) * .95f);
     if (q > -9) h += (.22f + .4f * bowPush) * expf(-powf((q - 5.2f) / 1.5f, 2)) * expf(-powf(d / .55f, 2)) - .16f * expf(-powf((q + .5f) / 3.2f, 2)) * expf(-d * d);
@@ -273,13 +275,28 @@ static inline float wakeH(float x, float z, float bx) {
     float arm = az - 1.0f - (6 - q) * .30f; if (q < 5) h += .12f * expf(-powf(arm / .7f, 2)) * expf((q - 5) / 22);
     return h;
 }
+static vector<float> WT; const int WX = 1040, WZ = 144;     // the same, tabulated once per frame (10 cm cells)
+static void bakeWake() {
+    WT.resize(WX * WZ);
+    #pragma omp parallel for
+    for (int j = 0; j < WZ; j++) for (int i = 0; i < WX; i++) WT[j * WX + i] = wakeExact(i * .1f - 92, j * .1f, 0) * sstep(14, 11, j * .1f) * sstep(-91, -70, i * .1f - 92);
+}
+static inline float wakeH(float x, float z, float bx) {
+    float u = (x - bx + 92) * 10, v = fabsf(z) * 10; if (!(u >= 0 && u < WX - 1 && v < WZ - 1)) return 0; int i = u, j = v; float f = u - i, g = v - j; const float *a = &WT[j * WX + i];
+    return mix(mix(a[0], a[1], f), mix(a[WX], a[WX + 1], f), g);
+}
 static inline void hmap(float x, float z, float *o) {   // height and offset, no boat
     float u = x * (BN / BL), v = z * (BN / BL); int i = floorf(u), j = floorf(v); float fx = u - i, fz = v - j; int i1 = (i + 1) & BN - 1, j1 = (j + 1) & BN - 1; i &= BN - 1; j &= BN - 1;
     const float *a = &HM[((size_t)j * BN + i) * 3], *b = &HM[((size_t)j * BN + i1) * 3], *c = &HM[((size_t)j1 * BN + i) * 3], *d = &HM[((size_t)j1 * BN + i1) * 3];
     float wa = (1 - fx) * (1 - fz), wb = fx * (1 - fz), wc = (1 - fx) * fz, wd = fx * fz; for (int k = 0; k < 3; k++) o[k] = a[k] * wa + b[k] * wb + c[k] * wc + d[k] * wd;
 }
 static float boatX;                                     // boat position used by the wake
-static inline float height(float x, float z) { float o[3]; hmap(x, z, o); return o[0] + wakeH(x, z, boatX); }
+static Boat hullNow;                                    // keeps the sea out of the cockpit
+static inline float height(float x, float z) {
+    float o[3]; hmap(x, z, o); float h = o[0] + wakeH(x, z, boatX), q = x - boatX; if (q < -6.95f || q > 4.8f || fabsf(z) > 3.2f) return h;
+    float sh = hullNow.heel, lz = (z - .42f * sh) * (1 + .5f * sh * sh); if (fabsf(lz) > halfBeam(q) - .10f) return h;
+    return min(h, hullNow.p.y + hullNow.pitch * q + .42f - lz * sh);
+}
 static float traceWater(V o, V d, float tmax) {
     float t = 0; if (o.y > Hmax) { if (d.y >= 0) return 1e9; t = (Hmax - o.y) / d.y; }
     if (d.y > .35f) return 1e9; float pt = t, pd = 0;
@@ -334,6 +351,22 @@ static float lightThrough(const Frame &F, V p) {        // sun reaching p; sails
     V o = F.ptFrom(p), d = F.from(SUN); float T = 1; for (int k = 0; k < 4; k++) { Hit h; if (!traceBoat(o, d, 60, h)) return T; int m = tri[h.i].m; if (m != 3 && m != 4) return 0; T *= .28f; o = o + d * (h.t + .01f); } return T;
 }
 static V waterFar(V d) { return mix(V{.012f, .03f, .036f}, sky({d.x, fabsf(d.y), d.z}, 5), .30f); }   // cheap sea colour for bounced light
+struct Ao { float a, b; };                              // open sky seen from each side of a corner
+static vector<Ao> ao; static vector<V> irr; const int IW = 64, IH = 32;
+static void bakeAmbient() {
+    ao.resize(tri.size() * 3);
+    #pragma omp parallel for schedule(dynamic, 256)
+    for (size_t i = 0; i < tri.size(); i++) { const Tri &t = tri[i]; V g = norm(cross(t.e1, t.e2)), c = t.a + (t.e1 + t.e2) * (1 / 3.f);
+        if (i && tri[i - 1].m == 5 && t.m == 5) { for (int k = 0; k < 3; k++) ao[i * 3 + k] = {.8f, .8f}; continue; }      // wires
+        for (int k = 0; k < 3; k++) { V p = mix(k == 0 ? t.a : k == 1 ? t.a + t.e1 : t.a + t.e2, c, .12f), n = t.n[k]; if (dot(n, g) < 0) n = n * -1; V hsh = p * 997.f; Rng r{hash3((int)hsh.x, (int)hsh.y, (int)hsh.z)}; r(); float o[2];
+            for (int s = 0; s < 2; s++) { V nn = s ? n * -1 : n; const int K = 28; int f = 0; for (int q = 0; q < K; q++) { float a = 2 * PI * r(), z = 2 * r() - 1, w = sqrtf(1 - z * z); Hit h; f += !traceBoat(p + nn * .015f, norm(nn + V{w * cosf(a), w * sinf(a), z} * .99f), 6, h, true); } o[s] = (float)f / K; }
+            ao[i * 3 + k] = {o[0], o[1]}; } }
+    irr.resize(IW * IH);
+    #pragma omp parallel for
+    for (int j = 0; j < IH; j++) for (int i = 0; i < IW; i++) { float el = ((j + .5f) / IH - .5f) * PI, az = (i + .5f) / IW * 2 * PI; V n = {cosf(el) * cosf(az), sinf(el), cosf(el) * sinf(az)}, c = {}; Rng r{hash3(i, j, 5)}; r(); const int K = 3000;
+        for (int k = 0; k < K; k++) { float a = 2 * PI * r(), z = 2 * r() - 1, w = sqrtf(1 - z * z); V d = norm(n + V{w * cosf(a), w * sinf(a), z} * .999f); c += d.y > 0 ? sky(d, 6) : waterFar(d); } irr[j * IW + i] = c * (1.f / K); }
+}
+static V ambient(V n) { float u = atan2f(n.z, n.x) / (2 * PI) * IW - .5f + IW, v = (asinf(max(-1.f, min(1.f, n.y))) / PI + .5f) * IH - .5f; int i = floorf(u), j = max(0, min(IH - 2, (int)floorf(v))); float f = u - i, g = clamp01(v - j); auto at = [&](int a, int b) { return irr[b * IW + a % IW]; }; return mix(mix(at(i, j), at(i + 1, j), f), mix(at(i, j + 1), at(i + 1, j + 1), f), g); }
 static float ggx(float nh, float a2) { float q = nh * nh * (a2 - 1) + 1; return a2 / (PI * q * q); }
 static V shadeBoat(const Frame &F, V o, V d, const Hit &h, Rng &r, float time) {
     const Tri &t = tri[h.i]; V P = F.ptTo(o + d * h.t), lp = o + d * h.t, wd = F.to(d);
@@ -357,10 +390,10 @@ static V shadeBoat(const Frame &F, V o, V d, const Hit &h, Rng &r, float time) {
     float vis = lightThrough(F, P + (gl > 0 ? off : off * -1)); V E = sunCol * vis;
     if (gl > 0 && nl > 0) { V H = norm(SUN - wd); float a2 = rough * rough * rough * rough, fr = f0 + (1 - f0) * powf(1 - max(0.f, dot(H, SUN)), 5); if (metal) fr = .6f; if (!metal) out += alb * E * (nl / PI); out += E * (nl * fr * min(ggx(max(0.f, dot(N, H)), a2), 60.f) * .25f / max(.15f, nl)); }
     else if (trans > 0 && gl < 0) out += alb * V{1, .93f, .80f} * E * (trans * -nl / PI * 1.5f);
-    V amb = {}; const int K = 7; for (int i = 0; i < K; i++) for (int side = 0; side < (trans > 0 ? 2 : 1); side++) {        // light from sky, sea and sails
-        float a = 2 * PI * r(), z = 2 * r() - 1, s = sqrtf(max(0.f, 1 - z * z)); V NN = side ? N * -1 : N, w = norm(NN + V{s * cosf(a), s * sinf(a), z} * .999f); Hit q; V c;
-        if (traceBoat(F.ptFrom(P + (side ? off * -1 : off)), F.from(w), 25, q)) { int m = tri[q.i].m; c = m == 3 || m == 4 ? sunCol * .05f + skyUp * .45f : skyUp * .10f; } else c = w.y > 0 ? sky(w, 7) : waterFar(w); amb += c * (side ? trans : 1.f); }
-    if (!metal) out += alb * amb * (1.f / K);
+    float o1 = 0, o2 = 0, w3[3] = {1 - h.u - h.v, h.u, h.v}; for (int k = 0; k < 3; k++) { o1 += ao[h.i * 3 + k].a * w3[k]; o2 += ao[h.i * 3 + k].b * w3[k]; }
+    if (dot(cross(t.e1, t.e2), d) > 0) swap(o1, o2);      // seen from the back
+    V bounce = sunCol * .03f + skyUp * .22f, amb = mix(bounce, ambient(N), o1); if (trans > 0) amb += mix(bounce, ambient(N * -1), o2) * trans;
+    if (!metal) out += alb * amb;
     V R = wd - N * (2 * dot(wd, N)); float fr = (metal ? .6f : f0) + (1 - (metal ? .6f : f0)) * powf(clamp01(1 + dot(wd, N)), 5) * (1 - rough); 
     if (rough < .35f) { Hit q; V c; if (traceBoat(F.ptFrom(P + off), F.from(R), 25, q)) c = skyUp * .25f; else c = R.y > 0 ? sky(R, 2 + rough * 10) : waterFar(R); out += c * fr; }
     return out;
@@ -396,7 +429,7 @@ static V shadeWater(const Frame &F, V o, V d, float t, Rng &r, float time) {
     float gv = 1 / (nl * sqrtf(al2 + (1 - al2) * nv * nv) + nv * sqrtf(al2 + (1 - al2) * nl * nl) + 1e-4f); V glint = sunCol * (min(fs * ggx(nh, al2) * gv * .5f * nl, 45.f) * shadow);
     // light that entered the water and came back out: strongest through thin sunlit crests
     float hgt = p.y, crest = clamp01((hgt + .5f) / 2.6f), thru = powf(max(0.f, dot(d, V{SUN.x, -.05f, SUN.z}) * .5f + .5f), 4) * powf(clamp01(.62f - .5f * dot(SUN, n)), 2);
-    V deep = V{.0035f, .018f, .026f} * (skyUp * 3.0f + sunCol * (.10f * shadow)), sss = V{.010f, .085f, .070f} * sunCol * ((.9f * crest * crest * thru + .05f * crest * nl) * (.25f + .75f * shadow));
+    V deep = V{.005f, .030f, .042f} * (skyUp * 3.0f + sunCol * (.10f * shadow)), sss = V{.010f, .085f, .070f} * sunCol * ((.9f * crest * crest * thru + .05f * crest * nl) * (.25f + .75f * shadow));
     V col = (deep + sss) * (1 - fr) + refl * fr + glint;
     float fo[1]; int lf = max(0, (int)floorf(log2f(max(1e-6f, fp / (BL / BN))) + jl)); FOAM.at(x0 / BL + TS, z0 / BL + TS, lf, fo); float cov = clamp01(max(fo[0], wk) + .25f * min(fo[0], wk));
     if (cov > .01f) {
@@ -415,7 +448,7 @@ const V WINDV = {cosf(WIND_A) * 9.5f, .3f, sinf(WIND_A) * 9.5f};
 static void stepSpray(const Frame &F, float dt, float push, float speed, Rng &r) {
     for (size_t i = 0; i < drops.size();) { Drop &d = drops[i]; d.age += dt; d.q = d.p; float k = d.a < .2f ? 2.6f : clamp01(.012f / d.size) * 1.1f + .25f; V rel = WINDV - d.v; d.v += rel * min(1.f, k * dt); d.v.y -= G * dt * (d.a < .2f ? .22f : 1.f); d.p += d.v * dt;
         if (d.a < .2f) d.size += .55f * dt; if (d.age > d.life || d.p.y < height(d.p.x, d.p.z) - .1f) { d = drops.back(); drops.pop_back(); } else i++; }
-    float rate = 700 + 95000 * push * push; emitAcc += rate * dt; int n = emitAcc; emitAcc -= n;
+    float rate = 900 + 190000 * push * push; emitAcc += rate * dt; int n = emitAcc; emitAcc -= n;
     for (int i = 0; i < n; i++) { float u = r(), x = 6.6f - 3.4f * u * u, side = r() < .5f ? -1 : 1; V lp = {x, 0, side * (halfBeam(x) + .06f)}; V w = F.ptTo(lp); float h = height(w.x, w.z); w.y = h + .06f; 
         float e = powf(r(), 1.7f), pw = 2.0f + 6.2f * push; V v = {speed * (.55f + .3f * r()) + (r() - .5f) * 1.6f, pw * (.30f + .75f * e) * (1 - .5f * u), side * pw * (.28f + .55f * r()) * (.5f + .8f * u)};
         Drop d; d.p = w + v * (r() * dt); d.v = v; d.q = d.p - v * (.5f / FPS); d.age = 0; if (r() < .13f) { d.a = .035f + .05f * r(); d.size = .10f + .22f * r(); d.life = .7f + 1.3f * r(); d.v = v * .8f; } else { d.a = .85f; d.size = .004f + .013f * powf(r(), 3); d.life = 3; } drops.push_back(d); }
@@ -433,10 +466,10 @@ static Cam camera(int shot, float s, float X, const Frame &F) {     // s: second
     switch (shot) {
     case 0: e = 1 - powf(1 - u, 2.2f); p = rel(mix(V{-120, 2.6f, -46}, V{-19, 3.0f, -11.5f}, e)); q = rel({2, mix(7.f, 5.2f, e), 0}); fov = 52; shake = .006f; roll = .05f * sinf(u * 3); break;
     case 1: p = rel(mix(V{19, 1.9f, 8.5f}, V{12, 1.7f, 10.5f}, e)); q = rel({1.5f, 4.0f, 0}); fov = 58; shake = .009f; break;
-    case 2: p = rel(mix(V{8.5f, 2.3f, -9.5f}, V{4.5f, 2.1f, -10.5f}, e)); q = rel(mix(V{4.2f, 1.6f, 0}, V{1.5f, 1.9f, 0}, e)); fov = 46; shake = .009f; break;
+    case 2: p = rel(mix(V{13.5f, 2.2f, -7.5f}, V{10.5f, 1.9f, -10.f}, e)); q = rel(mix(V{4.6f, 2.0f, 0}, V{3.2f, 2.4f, 0}, e)); fov = 46; shake = .009f; break;
     case 3: p = rel(mix(V{-30, 30, -9}, V{2, 40, -13}, e)); q = rel(mix(V{-6, 0, 0}, V{-3, 0, 2}, e)); fov = 46; shake = .002f; break;
     case 4: p = rel(mix(V{-104, 4.6f, -62}, V{-92, 4.6f, -74}, u)); q = rel({0, 6.6f, 0}); fov = 14.5f; shake = .0016f; break;
-    case 5: { p = F.ptTo({-.1f, 2.75f, -1.75f}); V l = F.ptTo({7, 1.5f, .25f}); q = l; fov = 80; shake = .004f; break; }
+    case 5: { p = F.ptTo({1.25f, 2.55f, -1.45f}); V l = F.ptTo({8, 1.35f, .1f}); q = l; fov = 78; shake = .004f; break; }
     default: e = u * u * (2 - u) ; p = rel(mix(V{-20, 2.8f, -13}, V{-88, 24, -46}, e)); q = rel(mix(V{1, 5.5f, 0}, V{14, 8, 6}, e)); fov = 48; shake = .004f;
     }
     float h[3]; if (shot != 5) { float m = -9; for (int i = 0; i < 5; i++) { hmap(p.x + (i - 2) * .7f, p.z + ((i * 2) % 5 - 2) * .7f, h); m = max(m, h[0]); } float c = m + (shot == 4 ? 1.2f : .75f); float k = p.y - c; if (k < 1.5f) p.y = c + 1.5f * expf((k - 1.5f) / 1.5f); }
@@ -460,24 +493,25 @@ static void blur(vector<V> &a, int w, int h, float s) {
 int main(int argc, char **argv) {
     if (argc >= 3 && string(argv[1]) == "sky") { bakeSky(argv[2]); return 0; }
     if (argc < 10) { fprintf(stderr, "usage: ocean sky OUT | ocean shot N FIRST LAST W H SPP SKY BOAT\n"); return 1; }
-    int shot = atoi(argv[2]), f0 = atoi(argv[3]), f1 = atoi(argv[4]), W = atoi(argv[5]), Hh = atoi(argv[6]), spp = atoi(argv[7]); loadSky(argv[8]); loadBoat(argv[9]);
-    c0.init(512, 512, 0, .42f, 1, false); c1.init(256, 512 / 7.f, .42f, 5.5f, 2, false); c2.init(256, 512 / 61.f, 5.5f, 85, 3, true); FOAM.init(BN, BN, 1); PAT.init(1024, 1024, 2);
+    int shot = atoi(argv[2]), f0 = atoi(argv[3]), f1 = atoi(argv[4]), W = atoi(argv[5]), Hh = atoi(argv[6]), spp = atoi(argv[7]); loadSky(argv[8]); loadBoat(argv[9]); bakeAmbient();
+    bakeWake(); c0.init(512, 512, 0, .42f, 1, false); c1.init(256, 512 / 7.f, .42f, 5.5f, 2, false); c2.init(256, 512 / 61.f, 5.5f, 85, 3, true); FOAM.init(BN, BN, 1); PAT.init(1024, 1024, 2);
     #pragma omp parallel for
     for (int y = 0; y < 1024; y++) for (int x = 0; x < 1024; x++) { V p = {x / 1024.f, y / 1024.f, 0}; auto fb = [&](int q, uint32_t s) { float f = 0, a = .5f; for (int o = 0; o < 5; o++, q *= 2, a *= .5f) f += a * vnoise({p.x * q, p.y * q, .5f}, q, s + o); return f; };
         float wx = fb(6, 50) * .10f, wy = fb(6, 60) * .10f; float w1 = worley({(p.x + wx) * 14, (p.y + wy) * 14, .5f}, 14, 3), w2 = worley({(p.x + wy) * 37, (p.y + wx) * 37, .5f}, 37, 4); float *q = &PAT.m[0][(y * 1024 + x) * 2];
         q[0] = clamp01(.50f * w1 + .22f * w2 + .75f * fb(5, 70) - .20f); q[1] = clamp01(.35f + .8f * (fb(48, 80) - .3f) + .3f * w2); }
     PAT.mips();
-    const float dt = 1 / FPS, T0 = 100 + shot * 47.f; Rng rs{(uint32_t)(977 + shot * 131)}; Boat b = {{0, 0, 0}, .33f, 0, 0}, pb = b; float vh = 0, vp = 0, vr = 0, prevSub = 0, push = .2f; const int WARM = 96;
+    const float dt = 1 / FPS, T0 = 100 + shot * 47.f; Rng rs{(uint32_t)(977 + shot * 131)}; Boat b = {{0, 0, 0}, .33f, 0, 0}, pb = b; float vh = 0, vp = 0, vr = 0, prevSub = 0, push = .2f; const int WARM = getenv("WARM") ? atoi(getenv("WARM")) : 96; const bool SIM = getenv("SIM"); const int STEP = getenv("STEP") ? atoi(getenv("STEP")) : 1;
     vector<V> img(W * Hh); vector<float> dep(W * Hh); vector<uint8_t> out(W * Hh * 3); 
     for (int fr = min(0, f0) - WARM; fr <= f1; fr++) {
-        float t = T0 + fr * dt, s = fr * dt; c0.update(t); c1.update(t); bakeOcean(dt); pb = b; float X = SPEED * t; boatX = X;
+        double w0 = omp_get_wtime(); float t = T0 + fr * dt, s = fr * dt; c0.update(t); c1.update(t); bakeOcean(dt); pb = b; float X = SPEED * t; boatX = X;
         // the hull follows the water under it like a damped spring
         auto H = [&](float x, float z) { float o[3]; hmap(X + x, z, o); return o[0]; }; float hb = (H(5.5f, 0) + H(4, 0)) / 2, hs = (H(-5.5f, 0) + H(-3.5f, 0)) / 2, hm = (H(0, 0) + H(1.5f, 0) + H(-1.5f, 0)) / 3, hl = (H(0, 2) + H(-3, 2)) / 2, hw = (H(0, -2) + H(-3, -2)) / 2;
         float ty = (hb + hs + hm) / 3 - .24f, tp = atan2f(hb - hs, 9.2f) * .95f + .02f, tr = .33f - atan2f(hl - hw, 4) * .35f + .05f * sinf(t * .6f); 
         for (int k = 0; k < 4; k++) { float q = dt / 4; vh += ((ty - b.p.y) * 9 - vh * 3.4f) * q; b.p.y += vh * q; vp += ((tp - b.pitch) * 11 - vp * 3.0f) * q; b.pitch += vp * q; vr += ((tr - b.heel) * 3.2f - vr * 2.0f) * q; b.heel += vr * q; } b.p.x = X; b.yaw = .035f * sinf(t * .8f) + .02f * sinf(t * 1.9f);
-        Frame F = frameOf(b); V bow = F.ptTo({6, .15f, 0}); float sub = H(6, 0) - bow.y, rate = clamp01((sub - prevSub) / dt * .28f + sub * .35f); prevSub = sub; push = mix(push, rate, rate > push ? .55f : .10f); bowPush = push; stepSpray(F, dt, push, SPEED, rs);
-        if (fr < f0) continue;
-        c2.update(t); Cam ca = camera(shot, s - dt * .25f, X - SPEED * dt * .25f, frameOf({pb.p + (b.p - pb.p) * .75f, mix(pb.heel, b.heel, .75f), mix(pb.pitch, b.pitch, .75f), mix(pb.yaw, b.yaw, .75f)})), cb = camera(shot, s, X, F);
+        Frame F = frameOf(b); V bow = F.ptTo({6, .15f, 0}); float sub = H(6, 0) - bow.y, rate = clamp01((sub - prevSub) / dt * .28f + sub * .35f); prevSub = sub; push = mix(push, rate, rate > push ? .55f : .10f); bowPush = push; hullNow = b; bakeWake(); stepSpray(F, dt, push, SPEED, rs);
+        if (fr < f0 || (fr - f0) % STEP) continue;
+        if (SIM) { double f = 0; for (float x : FOAM.m[0]) f += x > .5f; fprintf(stderr, "%d %.3f foam %.4f pitch %.2f y %.2f sub %.2f Hmax %.1f\n", fr, push, f / (BN * BN), b.pitch, b.p.y, sub, Hmax); continue; }
+        double w1 = omp_get_wtime(); c2.update(t); Cam ca = camera(shot, s - dt * .25f, X - SPEED * dt * .25f, frameOf({pb.p + (b.p - pb.p) * .75f, mix(pb.heel, b.heel, .75f), mix(pb.pitch, b.pitch, .75f), mix(pb.yaw, b.yaw, .75f)})), cb = camera(shot, s, X, F);
         specA = 1 / (cb.f * W);
         #pragma omp parallel for schedule(dynamic, 4)
         for (int y = 0; y < Hh; y++) for (int x = 0; x < W; x++) {
@@ -493,24 +527,29 @@ int main(int argc, char **argv) {
             }
             img[y * W + x] = sum * (1 / wsum); dep[y * W + x] = dmin;
         }
+        double w2 = omp_get_wtime();
         // droplets and mist
-        for (auto &d : drops) {
-            V q = d.p - cb.p; float z = dot(q, cb.Z); if (z < .5f) continue; float sc = cb.f * W / z, px = W * .5f + dot(q, cb.X) * sc, py = Hh * .5f - dot(q, cb.Y) * sc; if (px < -60 || py < -60 || px > W + 60 || py > Hh + 60) continue;
-            bool mist = d.a < .2f; V rv = d.v - (cb.p - ca.p) * (4 / dt); float vx = (dot(rv, cb.X)) * sc * dt * .25f, vy = -dot(rv, cb.Y) * sc * dt * .25f; float R = d.size * sc, al = d.a; if (mist) al *= sstep(0, .15f, d.age / d.life) * (1 - d.age / d.life); if (R < .75f) { al *= min(1.f, powf(R / .75f, 1.6f)); R = .75f; } if (mist) R = min(R, 90.f);
-            V dv = norm(q); float mu = dot(dv, SUN), g = .72f, ph = (1 - g * g) / powf(1 + g * g - 2 * g * mu, 1.5f); V col = skyUp * .9f + sunCol * (.055f * min(ph, 6.f) + .03f); float L = min(60.f, sqrtf(vx * vx + vy * vy)); int n = mist ? 1 : max(1, (int)(L / (R * 1.2f))); if (!mist) al /= powf(n, .75f);
-            for (int k = 0; k < n; k++) { float u = n > 1 ? (float)k / (n - 1) - 1 : 0, cx = px + vx * u, cy = py + vy * u; int rr = ceilf(R * (mist ? 1.6f : 1.2f)); for (int yy = max(0, (int)(cy - rr)); yy <= min(Hh - 1, (int)(cy + rr)); yy++) for (int xx = max(0, (int)(cx - rr)); xx <= min(W - 1, (int)(cx + rr)); xx++) {
+        vector<float> lit(drops.size(), 1.f);
+        #pragma omp parallel for schedule(dynamic, 256)
+        for (size_t i = 0; i < drops.size(); i++) if (len(drops[i].p - F.p) < 40) lit[i] = lightThrough(F, drops[i].p);
+        #pragma omp parallel for schedule(dynamic, 1)
+        for (int band = 0; band < 16; band++) for (size_t di = 0; di < drops.size(); di++) { const int Y0 = Hh * band / 16, Y1 = Hh * (band + 1) / 16; const Drop &d = drops[di];
+            V q = d.p - cb.p; float z = dot(q, cb.Z); if (z < .5f) continue; float sc = cb.f * W / z, px = W * .5f + dot(q, cb.X) * sc, py = Hh * .5f - dot(q, cb.Y) * sc; if (px < -150 || py < Y0 - 150 || px > W + 150 || py > Y1 + 150) continue;
+            bool mist = d.a < .2f; V rv = d.v - (cb.p - ca.p) * (4 / dt); float vx = (dot(rv, cb.X)) * sc * dt * .25f, vy = -dot(rv, cb.Y) * sc * dt * .25f; float R = d.size * sc, al = d.a; if (mist) al *= (shot == 3 ? .12f : .36f) * sstep(.6f, 4, z) * sstep(0, .15f, d.age / d.life) * (1 - d.age / d.life); if (R < .75f) { al *= min(1.f, powf(R / .75f, 1.6f)); R = .75f; } if (mist) R = min(R, 90.f);
+            V dv = norm(q); float mu = dot(dv, SUN), g = .72f, ph = (1 - g * g) / powf(1 + g * g - 2 * g * mu, 1.5f); V col = skyUp * .9f + sunCol * ((.055f * min(ph, 6.f) + .03f) * lit[di]); float L = min(60.f, sqrtf(vx * vx + vy * vy)); int n = mist ? 1 : max(1, (int)(L / (R * 1.2f))); if (!mist) al /= powf(n, .75f);
+            for (int k = 0; k < n; k++) { float u = n > 1 ? (float)k / (n - 1) - 1 : 0, cx = px + vx * u, cy = py + vy * u; int rr = ceilf(R * (mist ? 1.6f : 1.2f)); for (int yy = max(Y0, (int)(cy - rr)); yy <= min(Y1 - 1, (int)(cy + rr)); yy++) for (int xx = max(0, (int)(cx - rr)); xx <= min(W - 1, (int)(cx + rr)); xx++) {
                 size_t i = yy * W + xx; float dz = dep[i] - z; if (dz < 0) continue; float e = ((xx + .5f - cx) * (xx + .5f - cx) + (yy + .5f - cy) * (yy + .5f - cy)) / (R * R), w = al * expf(-e * (mist ? 2.0f : 1.6f)); if (mist) w *= min(1.f, dz / .7f) * (.55f + .9f * vnoise({xx * .045f + d.life * 91, yy * .045f + d.size * 77, d.age * 2}, 4096, 6)); img[i] = mix(img[i], col, min(w, .95f)); } }
         }
         // lens: glow, vignette, grain
         int bw = W / 4, bh = Hh / 4; vector<V> gl(bw * bh); 
         #pragma omp parallel for
         for (int y = 0; y < bh; y++) for (int x = 0; x < bw; x++) { V c = {}; for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) c += img[(y * 4 + j) * W + x * 4 + i]; c = c * (1 / 16.f); float m = max(c.x, max(c.y, c.z)); gl[y * bw + x] = c * (min(m, 30.f) / (m + 1e-6f)); }
-        vector<V> g2 = gl; blur(gl, bw, bh, W / 640.f); blur(g2, bw, bh, W / 90.f); float fade = shot == 0 ? sstep(-.05f, .9f, s) : shot == 6 ? sstep(SHOT_LEN[6], SHOT_LEN[6] - 1.8f, s) : 1; const float EXPO = getenv("EXPO") ? atof(getenv("EXPO")) : .50f;
+        vector<V> g2 = gl; blur(gl, bw, bh, W / 640.f); blur(g2, bw, bh, W / 90.f); float fade = shot == 0 ? sstep(-.05f, .9f, s) : shot == 6 ? sstep(SHOT_LEN[6], SHOT_LEN[6] - 1.8f, s) : 1; const float EXPO = getenv("EXPO") ? atof(getenv("EXPO")) : .50f; const float SE[7] = {.88f, 1.05f, 1.15f, 1.6f, .52f, .95f, .85f};
         #pragma omp parallel for
         for (int y = 0; y < Hh; y++) for (int x = 0; x < W; x++) {
             float u = (x + .5f) / 4 - .5f, v = (y + .5f) / 4 - .5f; int i = min(bw - 2, max(0, (int)floorf(u))), j = min(bh - 2, max(0, (int)floorf(v))); float fu = clamp01(u - i), fv = clamp01(v - j); auto S = [&](vector<V> &a) { return mix(mix(a[j * bw + i], a[j * bw + i + 1], fu), mix(a[(j + 1) * bw + i], a[(j + 1) * bw + i + 1], fu), fv); };
-            V c = img[y * W + x] * .90f + S(gl) * .055f + S(g2) * .045f; float dx = (x - W * .5f) / W, dy = (y - Hh * .5f) / W; c = c * (EXPO * fade * (1 - .75f * (dx * dx + dy * dy))); c = tone(c); Rng r{hash3(x + 5, y + 9, fr * 3 + shot)}; r(); float gr = (r() + r() - 1) * .018f; uint8_t *o = &out[(y * W + x) * 3];
+            V c = img[y * W + x] * .90f + S(gl) * .055f + S(g2) * .045f; float dx = (x - W * .5f) / W, dy = (y - Hh * .5f) / W; c = c * (EXPO * SE[shot] * fade * (1 - .75f * (dx * dx + dy * dy))); c = tone(c); Rng r{hash3(x + 5, y + 9, fr * 3 + shot)}; r(); float gr = (r() + r() - 1) * .018f; uint8_t *o = &out[(y * W + x) * 3];
             o[0] = clamp01(c.x + gr) * 255 + .5f; o[1] = clamp01(c.y + gr) * 255 + .5f; o[2] = clamp01(c.z + gr) * 255 + .5f; }
-        if (fwrite(out.data(), 1, out.size(), stdout) != out.size()) return 1; fflush(stdout); if (getenv("LOG")) fprintf(stderr, "%d %.3f\n", fr, push);
+        if (fwrite(out.data(), 1, out.size(), stdout) != out.size()) return 1; fflush(stdout); if (getenv("LOG")) fprintf(stderr, "%d %.3f | sea %.2f image %.2f film %.2f s, %zu drops\n", fr, push, w1 - w0, w2 - w1, omp_get_wtime() - w2, drops.size());
     }
 }
