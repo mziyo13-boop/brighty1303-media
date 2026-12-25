@@ -25,4 +25,4 @@ You can stop with Ctrl+C and run the same command to continue. Finished shots ar
 
 ## Change it
 
-In `forest.cpp`: camera moves in `camera()`, sun direction and colour in `SUN` and `SUNC`, mist in `fogD()`, leaf colours in `albedoOf()`. Shot lengths are in `LEN`, and also in `SHOTS` in `make_forest.py`. After any change, delete the finished shots in `out`.
+In `forest.cpp`: camera moves in `camera()`, sun direction and colour in `SUN` and `SUNC`, mist in `fogD()`, leaf colours in `albedoOf()`. Shot lengths are in `LEN`, and also in `SHOTS` in `make_forest.py`. After a change to `forest.cpp`, the next run renders every shot again.

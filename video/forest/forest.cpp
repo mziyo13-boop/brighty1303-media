@@ -138,8 +138,10 @@ static Mesh makeTree(uint32_t seed, float h, float rad, float crown, int limbs, 
 const int NT = 4; enum { M_SAP = NT, M_FERN, M_FERN2, M_GRASS, M_LIT, M_LIT2, M_ROCK, M_ROCK2, M_LOG, M_GROUND, M_WATER, M_FALL, M_N };
 static void place(int m, float x, float y, float z, float s, float yaw, uint32_t id, float sway = 0, float tilt = 0, float td = 0) { Inst i{}; i.mesh = m; i.p = {x, y, z}; i.s = s; i.yaw = yaw; i.id = id; i.sway = sway; i.tilt = tilt; i.tiltDir = td; i.phase = id * .7f; i.pose(0, 0); inst.push_back(i); }
 static void settle(int m, float x, float z, float s, float yaw, uint32_t id, float sink = 0) { float e = .35f, a = (H(x + e, z) - H(x - e, z)) / (2 * e), b = (H(x, z + e) - H(x, z - e)) / (2 * e); place(m, x, H(x, z) - sink, z, s, yaw, id, 0, -atanf(sqrtf(a * a + b * b)), atan2f(b, a)); }
+struct Cam { V p, X, Y, Z; float f; }; static Cam camera(int shot, float s); static vector<V> paths;     // where the cameras go
+static bool blocked(float x, float z, float d) { for (V p : paths) if ((p.x - x) * (p.x - x) + (p.z - z) * (p.z - z) < d * d) return true; return false; }
 static void makeWorld() {
-    bakeTerrain();     mesh.resize(M_N); parallel(M_N, [](int k) {
+    bakeTerrain(); for (int k = 0; k < 6; k++) for (float s = 0; s <= 8; s += .5f) if (k != 3) { Cam c = camera(k, s); for (int i = 0; i < 3; i++) paths.push_back(c.p + V{c.Z.x, 0, c.Z.z} * (i * 1.1f)); }     mesh.resize(M_N); parallel(M_N, [](int k) {
         Rng r{(uint32_t)k * 977 + 13}; r(); Mesh M;
         if (k < NT) { mesh[k] = makeTree(k + 3, 23 + k * 1.6f, .30f + .05f * k, .36f + .05f * (k & 1), 18, 21, .112f, 2); return; }
         if (k == M_SAP) { mesh[k] = makeTree(31, 3.6f, .028f, .25f, 11, 8, .085f, 1); return; }
@@ -153,18 +155,19 @@ static void makeWorld() {
         if (k == M_FALL) leaf(M, {0, 0, -.05f}, {0, 0, 1}, {0, 1, 0}, .1f, LITTER, true);
         M.finish(); mesh[k] = std::move(M); });
     Rng r{4242}; r(); place(M_GROUND, 0, 0, 0, 1, 0, 1); place(M_WATER, 0, 0, 0, 1, 0, 2); uint32_t id = 10;
-    for (float x = -390; x < 790; x += 5.6f) for (float z = -510; z < 510; z += 5.6f) { float a = x + r.r(-2.3f, 2.3f), b = z + r.r(-2.3f, 2.3f), s = r.r(.72f, 1.12f), y = r() * 6.28f; int m = r() * NT; float q = r(); if (fabsf(b - streamZ(a)) < 3.6f || (a > -5 && a < 150 && fabsf(b - flightZ(a)) < 1.5f) || q < .10f) continue; if (fabsf(a - 101) < 4 && fabsf(b - streamZ(101) - 5) < 3.4f) continue; place(m, a, H(a, b), b, s, y, id++, .010f, r.r(-.05f, .05f), r() * 6.28f); }
+    for (float x = -390; x < 790; x += 5.6f) for (float z = -510; z < 510; z += 5.6f) { float a = x + r.r(-2.3f, 2.3f), b = z + r.r(-2.3f, 2.3f), s = r.r(.72f, 1.12f), y = r() * 6.28f; int m = r() * NT; float q = r(); if (fabsf(b - streamZ(a)) < 3.6f || (a > -5 && a < 150 && fabsf(b - flightZ(a)) < 1.5f) || q < .10f || blocked(a, b, 1.7f)) continue; if (fabsf(a - 101) < 4 && fabsf(b - streamZ(101) - 5) < 3.4f) continue; place(m, a, H(a, b), b, s, y, id++, .010f, r.r(-.05f, .05f), r() * 6.28f); }
     for (float x = -38; x < 178; x += 1.25f) for (float z = -46; z < 46; z += 1.25f) { float a = x + r.r(-.4f, .4f), b = z + r.r(-.4f, .4f), d = fabsf(b - streamZ(a)), y = r() * 6.28f; if (d > 2.0f) settle(r() < .5f ? M_LIT : M_LIT2, a, b, r.r(.8f, 1.1f), y, id++, .005f); }
     for (int i = 0; i < 9000; i++) { float a = r.r(-36, 176), b = r.r(-50, 50), s = r.r(.7f, 1.55f), y = r() * 6.28f; if (fabsf(b - streamZ(a)) < 2.3f || vn({a / 6, 0, b / 6}, 9) + .25f * vn({a / 1.7f, 0, b / 1.7f}, 10) < .62f) continue; place(r() < .5f ? M_FERN : M_FERN2, a, H(a, b), b, s, y, id++, .05f); }
     for (int i = 0; i < 6500; i++) { float a = r.r(-36, 176), b = streamZ(a) + (r() < .5f ? -1 : 1) * (1.7f + 5 * powf(r(), 1.6f)), y = r() * 6.28f; if (H(a, b) > waterY(a) - .02f) place(M_GRASS, a, H(a, b), b, r.r(.6f, 1.3f), y, id++, .07f); }
     for (int i = 0; i < 620; i++) { float a = r.r(-36, 176), b = streamZ(a) + r.r(-1, 1) * r.r(.6f, 3.6f), s = mix(.07f, .55f, powf(r(), 3.2f)), y = r() * 6.28f; place(r() < .5f ? M_ROCK : M_ROCK2, a, H(a, b) + s * .15f, b, s, y, id++); }
-    for (int i = 0; i < 420; i++) { float a = r.r(-36, 176), b = r.r(-50, 50), y = r() * 6.28f; if (fabsf(b - streamZ(a)) < 3 || fabsf(b - flightZ(a)) < 1.7f) continue; place(M_SAP, a, H(a, b), b, r.r(.5f, 1.3f), y, id++, .03f); }
+    for (int i = 0; i < 420; i++) { float a = r.r(-36, 176), b = r.r(-50, 50), y = r() * 6.28f; if (fabsf(b - streamZ(a)) < 3 || fabsf(b - flightZ(a)) < 1.7f || blocked(a, b, 1.2f)) continue; place(M_SAP, a, H(a, b), b, r.r(.5f, 1.3f), y, id++, .03f); }
     for (int i = 0; i < 26; i++) { float a = r.r(-30, 170), b = r.r(-38, 38), y = r() * 6.28f; if (fabsf(b - streamZ(a)) < 7 || fabsf(b - flightZ(a)) < 5) continue; place(M_LOG, a, H(a, b) + .12f, b, r.r(.8f, 1.3f), y, id++, 0, .04f, y); }
     buildTop(inst, top);
 }
 
 // ------------------------------------------------------------------ light: sun map and ambient grid, computed once
-static V sky(V d) { float y = max(d.y, 0.f), m = max(0.f, dot(d, SUN)); V c = mix(V{1.35f, 1.15f, .92f}, V{.34f, .55f, .92f}, powf(clamp01(y * 1.25f), .55f)); return c * 1.15f + SUNC * (.05f * powf(m, 6) + .12f * powf(m, 48) + .5f * powf(m, 700)); }
+static V sky(V d) { float y = max(d.y, 0.f), m = max(0.f, dot(d, SUN)); V c = mix(V{1.25f, .98f, .74f}, V{.20f, .38f, .74f}, powf(clamp01(y * 1.7f), .6f));
+    if (y > .01f) { V q = {d.x / (y + .10f), 0, d.z / (y + .10f)}; float k = fbm({q.x * .8f + 3, 0, q.z * 2.1f}, 5, 81), a = sstep(.40f, .72f, k) * sstep(.01f, .12f, y); c = mix(c, V{1.15f, .98f, .84f} + SUNC * (.10f * m * m * m * m), a * .85f); } return c * 1.15f + SUNC * (.05f * powf(m, 6) + .12f * powf(m, 48) + .5f * powf(m, 700)); }
 const int SM = 7168; static vector<float> smap; static V sR, sU; static float s0x, s1x, s0y, s1y;
 static void sunFrame() {
     sR = norm(cross(SUN, {0, 1, 0})); sU = cross(sR, SUN); s0x = s0y = 1e9; s1x = s1y = -1e9; for (int k = 0; k < 8; k++) { V p = {k & 1 ? 172.f : -34.f, k & 2 ? 30.f : -1.f, k & 4 ? 50.f : -50.f}; float a = dot(p, sR), b = dot(p, sU); s0x = min(s0x, a); s1x = max(s1x, a); s0y = min(s0y, b); s1y = max(s1y, b); }
@@ -221,14 +224,14 @@ static V waterShade(V o, V d, const Hit &h, Rng &r) {
 }
 static V shade(V o, V d, const Hit &h, Rng &r, int) { return mesh[instOf(h.inst).mesh].t[h.tri].m == WATER ? waterShade(o, d, h, r) : surface(o, d, h, r); }
 static float airy = 1;                                  // thinner mist for the view from above
-static float fogD(V p) { float y = p.y - H(p.x, p.z); return airy * (.0165f * expf(-max(0.f, y) / 11) + .0004f) * (.45f + 1.1f * vn({p.x * .11f - now_ * .10f, p.y * .16f, p.z * .11f + now_ * .05f}, 61)); }
+static float fogD(V p) { float y = p.y - H(p.x, p.z); return airy * (.0165f * expf(-max(0.f, y) / 11) + .00025f) * (.45f + 1.1f * vn({p.x * .11f - now_ * .10f, p.y * .16f, p.z * .11f + now_ * .05f}, 61)); }
 static float clearAir(V o, V d, float t) { float T = min(t, 650.f), k = 0, prev = 0; for (int i = 0; i < 6; i++) { float b = T * powf((i + 1) / 6.f, 1.7f); k += fogD(o + d * ((prev + b) * .5f)) * (b - prev); prev = b; } return expf(-k); }
 static V beams(V o, V d, float t, float jit, Rng &r, int steps) {     // sunlit mist between the eye and distance t
     float T = min(t, 650.f), mu = dot(d, SUN), g = .74f, ph = (.75f * (1 - g * g) / powf(1 + g * g - 2 * g * mu, 1.5f) + .30f) / (4 * PI), tr = 1, prev = 0, k = 0; V L = {}, am = {}; for (int i = 0; i < steps; i++) { float b = T * powf((i + 1.f) / steps, 1.6f), dt = b - prev; V p = o + d * (prev + dt * jit); if (i % 2 == 0) k = fogD(p); if (i % 4 == 0) am = ambient(p, d) * .55f; float a = 1 - expf(-k * dt); L += (SUNC * (sunAt(p, r, .03f, 0) * ph * 1.45f) + am) * (tr * a); tr *= 1 - a; prev = b; } return L;
 }
 
 // ------------------------------------------------------------------ cameras
-const float LEN[6] = {11, 8, 8, 11, 8, 14}; struct Cam { V p, X, Y, Z; float f; };
+const float LEN[6] = {11, 8, 8, 11, 8, 14}; 
 static float wob(float t, int s) { return sinf(t * 1.1f + s * 2.1f) * .5f + sinf(t * 2.3f + s * 1.3f) * .3f + sinf(t * 4.7f + s * 4.7f) * .10f; }
 static float lensScale = 1;                             // tighter framing for vertical video
 static Cam camera(int shot, float s) {
@@ -237,9 +240,9 @@ static Cam camera(int shot, float s) {
     case 0: { float x = 14 + 2.5f * s; p = {x, waterY(x) + mix(.42f, .95f, e), streamZ(x) + .15f}; q = {x + 7, waterY(x) + mix(1.0f, 1.9f, e), streamZ(x + 7) * .8f + streamZ(x) * .2f}; fov = 66; break; }
     case 1: { float x = 58 + .62f * s, z = streamZ(58) + 8.5f - .15f * s; p = {x, H(x, z) + mix(.50f, .95f, e), z}; q = {x + 6, H(x, z) + 1.35f, z - .9f}; fov = 50; break; }
     case 2: { float x = 86 + .5f * s, z = streamZ(86) - 8; p = {x, H(x, z) + 1.3f, z}; float a = -.7f + .10f * s; q = p + V{cosf(a) * .42f, 1, sinf(a) * .42f}; fov = 74; roll = .05f * s; break; }
-    case 3: { float x = 8 + 9.2f * s + 1.2f * sinf(s), v = x + 6; p = {x, H(x, flightZ(x)) + 1.9f + .5f * sinf(s * 1.3f), flightZ(x)}; q = {v, H(v, flightZ(v)) + 1.9f, flightZ(v)}; fov = 84; sh = .004f; roll = (flightZ(x + 4) - 2 * flightZ(x) + flightZ(x - 4)) * .30f; break; }
+    case 3: { float x = 8 + 9.2f * s + 1.2f * sinf(s), v = x + 6; p = {x, H(x, flightZ(x)) + 1.9f + .5f * sinf(s * 1.3f), flightZ(x)}; q = {v, H(v, flightZ(v)) + 1.9f, flightZ(v)}; fov = 84; sh = .004f; roll = (flightZ(x + 4) - 2 * flightZ(x) + flightZ(x - 4)) * .20f; break; }
     case 4: { float x = 132 + .5f * s; p = {x, waterY(x) + mix(.34f, .62f, e), streamZ(x) - 1.5f + .12f * s}; q = {x + 3.2f, waterY(x) + .28f, streamZ(x + 3.2f) + .5f}; fov = 48; break; }
-    default: { float x = 101, z = streamZ(101) + 5, y = H(x, z), k = u * u * u * (u * (u * 6 - 15) + 10); p = {x + 6 * k, y + 1.7f + 44 * k, z}; q = p + norm(V{1, mix(.05f, -.03f, sstep(.35f, 1, u)), .12f}) * 10.f; fov = 66; sh = .003f; } }
+    default: { float x = 101, z = streamZ(101) + 5, y = H(x, z), k = u * u * u * (u * (u * 6 - 15) + 10); p = {x + 14 * k, y + 1.7f + 29.5f * k, z}; q = p + norm(V{1, mix(.05f, .11f, sstep(.35f, 1, u)), .12f}) * 10.f; fov = 66; sh = .003f; } }
     if (shot != 5) p.y = max(p.y, max(H(p.x, p.z), waterY(p.x) * (fabsf(p.z - streamZ(p.x)) < 4)) + .22f);
     Cam c; c.p = p; V d = norm(q - p), up = {0, 1, 0}; if (fabsf(d.y) > .95f) up = {1, 0, 0}; V R = norm(cross(d, up)), U = cross(R, d); d = norm(d + R * (wob(s, 1) * sh) + U * (wob(s, 2) * sh)); up = norm(U + R * (roll + wob(s, 3) * sh)); c.Z = d; c.X = norm(cross(d, up)); c.Y = cross(c.X, d); c.f = lensScale * .5f / tanf(fov * PI / 360); return c;
 }
@@ -260,7 +263,7 @@ int main(int argc, char **argv) {
     if (!ok) { bakeSun(); t2 = clk(); bakeAmbient(); if (cf && (f = fopen(cf, "wb"))) { fwrite(smap.data(), 4, smap.size(), f); fwrite(grid6.data(), sizeof(V), grid6.size(), f); fclose(f); } } fprintf(stderr, "forest: %zu plants, world %.0f s, sunlight %.0f s, ambient %.0f s\n", inst.size(), t1 - t0, t2 - t1, clk() - t2);
     vector<V> img(W * Hh); vector<float> dep(W * Hh), mean(W * Hh); vector<V> mist(W * Hh), soft(W * Hh); vector<uint8_t> out(W * Hh * 3); 
     for (int fr = f0; fr <= f1; fr += step) {
-        double a0 = clk(); float s = fr / FPS, t = 20 + shot * 31.f + s; Cam ca = camera(shot, s - .5f / FPS), cb = camera(shot, s); airy = shot == 5 ? mix(1.f, .42f, sstep(.25f, .8f, s / LEN[5])) : 1; animate(t, cb.p + cb.Z * 14.f);
+        double a0 = clk(); float s = fr / FPS, t = 20 + shot * 31.f + s; Cam ca = camera(shot, s - .5f / FPS), cb = camera(shot, s); airy = shot == 5 ? mix(1.f, .55f, sstep(.25f, .8f, s / LEN[5])) : 1; animate(t, cb.p + cb.Z * 14.f);
         const float far = shot == 5 ? mix(230.f, 1200.f, sstep(0, .5f, s / LEN[5])) : 230;       // the mist hides everything beyond
         parallel(Hh, [&](int y) { for (int x = 0; x < W; x++) { Rng r{hash3(x + 1, y + 1, fr + 7000 * shot + 999)}; r(); r(); V sum = {}; float ws = 0, dm = 1e9f, dsum = 0; for (int k = 0; k < spp; k++) { float jt = (k + r()) / spp, a = r(), b = r(); if (spp == 4) a = ((k & 1) + a) * .5f, b = ((k >> 1) + b) * .5f; V p = mix(ca.p, cb.p, jt), d = norm(mix(ca.Z, cb.Z, jt) * cb.f + mix(ca.X, cb.X, jt) * ((x + a) / W - .5f) + mix(ca.Y, cb.Y, jt) * ((Hh * .5f - (y + b)) / W)); Hit h; h.t = far; V c; float tt = 1500; if (trace(p, d, h)) { c = shade(p, d, h, r, 0); tt = h.t; } else { c = sky(d); float m = dot(d, SUN); c += SUNC * (sstep(.99990f, .99996f, m) * 25); } c = c * clearAir(p, d, tt); dsum += min(tt, 650.f); float w = 1 / (1 + .35f * max(c.x, max(c.y, c.z))); sum += c * w; ws += w; dm = min(dm, tt); } img[y * W + x] = sum * (1 / ws); dep[y * W + x] = dm; mean[y * W + x] = dsum / spp; } });
         parallel(Hh, [&](int y) { for (int x = 0; x < W; x++) { Rng r{hash3(x + 3, y + 7, fr + 100 * shot)}; r(); float q = 52.9829189f * fmodf(.06711056f * (x + 5.588238f * (fr % 32)) + .00583715f * (y + 5.588238f * (fr % 32)), 1), j = q - floorf(q); mist[y * W + x] = beams(cb.p, norm(cb.Z * cb.f + cb.X * ((x + .5f) / W - .5f) + cb.Y * ((Hh * .5f - y - .5f) / W)), mean[y * W + x], j, r, 26); } });

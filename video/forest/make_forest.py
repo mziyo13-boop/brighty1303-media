@@ -150,6 +150,8 @@ def main():
     if not exe.exists() or exe.stat().st_mtime < src.stat().st_mtime:
         print("Preparing the renderer (about a minute, first time only)...", flush=True)
         light.unlink(missing_ok=True)
+        for old in a.out.glob("forest_*/shot*.mp4"):     # made by an older version of forest.cpp
+            old.unlink()
         run([sys.executable, "-m", "ziglang", "c++", "-O3", "-ffast-math", "-std=c++17", "-o", exe, src])
     todo = [s for s in range(len(SHOTS)) if not (work / f"shot{s}.mp4").exists()]
     total = sum(SHOTS) * FPS
