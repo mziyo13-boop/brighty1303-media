@@ -20,6 +20,6 @@ cat shot[0-6].log | awk '/drops/{print $2}' > bow.txt
 python3 "$here/sound.py" bow.txt sound.wav
 ffmpeg -y -loglevel error -f concat -i list.txt -i sound.wav \
   -vf "scale=1920:1080:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p" \
-  -c:v libx264 -preset slow -crf 17 -colorspace bt709 -color_primaries bt709 -color_trc bt709 \
+  -c:v libx264 -preset slow -crf 23 -maxrate 14M -bufsize 28M -colorspace bt709 -color_primaries bt709 -color_trc bt709 \
   -af "loudnorm=I=-16:TP=-1.5" -c:a aac -b:a 192k -ar 48000 -shortest -movflags +faststart film.mp4
 echo "$work/film.mp4"
