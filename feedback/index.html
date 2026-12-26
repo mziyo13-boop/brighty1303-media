@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fikringizni yuboring</title>
+<meta name="description" content="Taklif yoki e’tirozingizni yuboring.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light;--navy:#0b1b3f;--sky:#b9cdfb;--line:#7da2f5;--err:#b3112b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:#fff;color:var(--navy);font:500 16px/1.55 Montserrat,system-ui,sans-serif}
+header,footer{background:var(--navy);color:#fff;text-align:center;padding:32px 16px}
+h1,h2{font-size:clamp(28px,7vw,40px);line-height:1.1;margin:0 0 10px}
+header p,footer p{margin:0;color:var(--sky)}
+.org{display:flex;gap:16px;align-items:center;justify-content:center;text-align:left}.org img{flex:none;height:auto}.org span,.org b{display:block;text-transform:uppercase;font-weight:700;font-size:clamp(14px,3.8vw,18px);line-height:1.4}.org b{color:#fff}
+header .school{max-width:560px;margin:18px auto 24px;color:#fff;font-size:15px}
+main{flex:1;width:100%;max-width:620px;margin:auto;padding:28px 16px 40px}
+form{display:grid;gap:20px}
+fieldset{border:0;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+legend,label.f{font-weight:700;margin-bottom:6px;display:block;padding:0}
+.k{position:relative;display:grid;place-items:center;border:1.5px solid var(--line);border-radius:10px;min-height:52px;font-weight:700;font-size:clamp(13px,3.8vw,17px);cursor:pointer}
+.k:has(:checked){background:var(--navy);border-color:var(--navy);color:#fff}
+.k:has(:focus-visible){outline:3px solid var(--line);outline-offset:2px}
+.k input{position:absolute;opacity:0}
+.t{width:100%;font:inherit;color:inherit;background:#fff;border:1.5px solid #7480a0;border-radius:10px;padding:11px 12px}
+textarea{resize:vertical;min-height:150px}
+:focus-visible{outline:3px solid var(--line);outline-offset:2px}
+.send{width:100%;background:var(--navy);color:#fff;border:0;border-radius:10px;min-height:54px;font:700 17px Montserrat,system-ui,sans-serif;cursor:pointer}
+.send:disabled{opacity:.6;cursor:wait}
+.note{margin:0;font-size:14px}
+.ok{display:flex;gap:12px;align-items:center;min-height:44px;font-weight:700;cursor:pointer}.ok input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--navy)}
+#err{margin:0;color:var(--err);font-weight:700}
+#done{text-align:center}
+.hp{position:absolute;left:-9999px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="org"><img src="emblem.png" alt="" width="84" height="82"><p><span>Özbekiston Respublikasi</span> <b>Ta’lim va ilm-fan vazirligi</b></p></div>
+<p class="school">Şahrixon tuman maktabgaça va maktab ta’limi bölimi 31-umumiy örta ta’lim maktabi davlat muassasasi</p>
+<h1>Fikringizni yuboring</h1><p>Taklif yoki e’tirozingizni yozing.</p></header>
+<main>
+<form id="form" novalidate>
+  <fieldset><legend>Murojaat turi</legend>
+    <label class="k"><input type="radio" name="kind" value="suggestion" id="k1" checked>Taklif</label>
+    <label class="k"><input type="radio" name="kind" value="complaint" id="k2">E’tiroz</label>
+  </fieldset>
+  <fieldset><legend>Siz kimsiz?</legend>
+    <label class="k"><input type="radio" name="sender" value="parent" id="s1">Ota-ona</label>
+    <label class="k"><input type="radio" name="sender" value="student" id="s2">Öquvçi</label>
+    <label class="k"><input type="radio" name="sender" value="teacher" id="s3">Öqituvçi</label>
+    <label class="k"><input type="radio" name="sender" value="other" id="s4">Boşqa</label>
+  </fieldset>
+  <div><label class="f" for="name">Ismingiz</label><input class="t" id="name" autocomplete="name" maxlength="80"></div>
+  <div><label class="f" for="phone">Telefon raqamingiz</label><input class="t" id="phone" type="tel" autocomplete="tel" maxlength="30" placeholder="+998 90 123 45 67"></div>
+  <div><label class="f" for="message">Xabaringiz</label><textarea class="t" id="message" maxlength="3000"></textarea></div>
+  <div class="hp" aria-hidden="true"><label for="website">Website</label><input id="website" tabindex="-1" autocomplete="off"></div>
+  <p class="note">Ismingiz, telefon raqamingiz va xabaringiz bu sahifada körsatilmaydi. Ularni faqat administrator köradi va murojaatingizni körib çiqiş uçun işlatadi. Ma’lumotlar 1 yildan keyin öçiriladi.</p>
+  <label class="ok"><input type="checkbox" id="consent"><span>Ma’lumotlarim şu maqsadda saqlanişiga roziman.</span></label>
+  <p id="err" role="alert"></p>
+  <button class="send" id="send">Yuboriş</button>
+</form>
+<section id="done" hidden tabindex="-1"><h2>Rahmat!</h2><p>Xabaringiz qabul qilindi.</p><button class="send" type="button" id="again">Yana yuboriş</button></section>
+</main>
+<footer><p>Sizning fikringiz muhim.</p></footer>
+<script src="config.js"></script>
+<script>
+{
+const T={eWho:'Kimligingizni tanlang.',eOk:'Davom etiş uçun rozilik belgisini qöying.',eBusy:'Hozir murojaatlar juda köp. Keyinroq urinib köring.',eName:'Ismingizni kiriting (kamida 2 ta harf).',ePhone:'Töğri telefon raqamini kiriting (7–15 ta raqam).',eMsg:'Kamida 5 ta belgi yozing.',eMany:'Bu raqamdan juda köp xabar yuborildi. Bir soatdan keyin urinib köring.',eNet:'Xabar yuborilmadi. Internetni tekşirib, qayta urinib köring.',eOff:'Bu şakl hali oçilmagan.'};
+const $=i=>document.getElementById(i),C=window.FEEDBACK_CONFIG||{};
+let error='',busy=false,id=null;
+const paint=()=>{$('err').textContent=T[error]||'';$('send').disabled=busy;$('send').textContent=busy?'Yuborilmoqda…':'Yuboriş'};
+// Bot check: find a number whose hash starts with 14 zero bits (about a second of work).
+const prove=async(id,phone)=>{
+  const enc=new TextEncoder();
+  for(let n=0;;n+=128){
+    const hs=await Promise.all(Array.from({length:128},(_,i)=>crypto.subtle.digest('SHA-256',enc.encode(id+':'+phone+':'+(n+i)))));
+    const i=hs.findIndex(h=>{const b=new Uint8Array(h,0,2);return b[0]===0&&b[1]<4});
+    if(i>=0)return n+i;
+  }
+};
+const fail=(e,f)=>{error=e;paint();if(f)$(f).focus()};
+// A retry of the same entry reuses its id, so a lost reply can't store it twice.
+$('form').addEventListener('input',()=>{id=null});
+const finish=()=>{$('form').reset();id=null;$('form').hidden=true;$('done').hidden=false;$('done').focus()};
+$('form').onsubmit=async e=>{
+  e.preventDefault();if(busy)return;
+  const name=$('name').value.trim(),phone=$('phone').value.replace(/[\s().-]/g,''),message=$('message').value.trim(),sender=document.querySelector('[name=sender]:checked')?.value;
+  if(!sender)return fail('eWho','s1');
+  if(name.length<2)return fail('eName','name');
+  if(!/^\+?[0-9]{7,15}$/.test(phone))return fail('ePhone','phone');
+  if(message.length<5)return fail('eMsg','message');
+  if(!$('consent').checked)return fail('eOk','consent');
+  if($('website').value)return finish();
+  if(!C.url||!C.key)return fail('eOff');
+  id=id||crypto.randomUUID();error='';busy=true;paint();
+  try{
+    const nonce=await prove(id,phone);
+    const r=await fetch(C.url+'/rest/v1/feedback',{method:'POST',signal:AbortSignal.timeout(20000),headers:{apikey:C.key,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify({id,kind:document.querySelector('[name=kind]:checked').value,sender,consent:true,nonce,name,phone,message})});
+    const b=r.ok?{}:await r.json().catch(()=>({}));
+    if(r.ok||b.code==='23505')finish();
+    else error=b.code==='P0001'?'eMany':b.code==='P0003'?'eBusy':'eNet';
+  }catch{error='eNet'}
+  busy=false;paint();
+};
+$('again').onclick=()=>{$('done').hidden=true;$('form').hidden=false;$('name').focus()};
+paint();
+}
+</script>
+</body>
+</html>
